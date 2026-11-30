@@ -428,6 +428,8 @@ def call_signal_view(request, cid):
     仅接诊该问诊的医生可读写；角色由后端固定为 doctor。
     """
     doctor = _current_doctor(request)
+    if not doctor:
+        return JsonResponse({'error': 'unauthorized'}, status=401)
     consult = Consultation.objects.filter(consult_id=cid).first()
     if not consult or (consult.doctor_id and consult.doctor_id != doctor.doctor_id):
         return JsonResponse({'error': 'forbidden'}, status=403)

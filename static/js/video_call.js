@@ -392,9 +392,13 @@
 
     function pollRoom() {
         fetch(signalUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-            .then(function (r) { return r.json(); })
+            .then(function (r) {
+                if (!r.ok) { dbg('信号接口 HTTP ' + r.status); }
+                return r.json().catch(function () { return null; });
+            })
             .then(function (data) {
                 if (!data) return;
+                if (data.error) { dbg('信号接口错误：' + data.error); return; }
 
                 if (data.status === 'ended') {
                     // 已有通话：视为对端挂断；空闲态也清理残留的来电/ICE 状态

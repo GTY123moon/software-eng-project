@@ -74,8 +74,12 @@
 
     function poll() {
         fetch(incomingUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-            .then(function (r) { return r.json(); })
+            .then(function (r) {
+                if (!r.ok) { console.log('[call] incoming HTTP', r.status); }
+                return r.json().catch(function () { return null; });
+            })
             .then(function (data) {
+                if (!data) return;
                 var calls = (data && data.calls) || [];
                 var active = calls.filter(function (c) { return !ignored(c.consult_id); });
                 if (active.length) {
