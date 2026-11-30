@@ -49,10 +49,10 @@ def _save(consult_id, data: dict) -> None:
         json.dumps(data, ensure_ascii=False), encoding='utf-8')
 
 
-def _empty_room(mode: str, initiator: str) -> dict:
+def _empty_room(mode: str, initiator: str, status: str = 'ringing') -> dict:
     return {
         'mode': mode,
-        'status': 'ringing',
+        'status': status,
         'initiator': initiator,
         'offer': None,
         'answer': None,
@@ -64,16 +64,26 @@ def post(consult_id, role: str, payload: dict) -> None:
     """写入一条信令消息。
 
     payload.type 取值：``call`` / ``offer`` / ``answer`` / ``ice`` / ``hangup``。
+
+    房间以 ``call`` 作为新呼叫的唯一重置点；``offer`` 重传只补齐 offer，
+    不再清空已有的 answer / ICE，避免两次 POST 之间的竞态把对端信令抹掉。
     """
     msg_type = payload.get('type')
     room = _load(consult_id)
 
-    if msg_type in ('call', 'offer'):
-        # 新呼叫或主叫变更：重置房间（保留模式与主叫）
-        mode = payload.get('mode') or (room or {}).get('mode') or 'video'
-        room = _empty_room(mode, role)
-        if msg_type == 'offer':
-            room['offer'] = {'sdp': payload.get('sdp'), 'from': role}
+    if msg_type == 'call':
+        # 主叫发起：全新房间，清空上一通残留
+        room = _empty_room(payload.get('mode') or 'video', role)
+        _save(consult_id, room)
+        return
+
+    if msg_type == 'offer':
+        if room is None or room.get('status') == 'ended':
+            room = _empty_room(payload.get('mode') or 'video', role)
+        # 保留已有 answer / ice，仅写入/刷新本端 offer
+        room['offer'] = {'sdp': payload.get('sdp'), 'from': role}
+        if room.get('status') == 'ended':
+            room['status'] = 'ringing'
         _save(consult_id, room)
         return
 

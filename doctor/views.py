@@ -458,7 +458,7 @@ def incoming_call_view(request):
             offer = room.get('offer')
             if not offer or offer.get('from') == 'doctor':
                 continue
-            if room.get('status') == 'ended':
+            if room.get('status') == 'ended' or room.get('answer'):
                 continue
             consult = Consultation.objects.filter(
                 consult_id=consult_id, doctor_id=doctor.doctor_id,

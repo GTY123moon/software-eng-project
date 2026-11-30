@@ -142,11 +142,25 @@
         return '无法开启摄像头/麦克风：' + (err && err.message ? err.message : '未知错误');
     }
 
-    function applyModeUi() {
+    // 按当前通话状态统一刷新按钮文案/显隐，避免“通话中还挂着发起呼叫”之类的脱节
+    function refreshUi() {
         if (titleEl) titleEl.textContent = '视频问诊 · ' + peerLabel;
+        var busy = state === 'calling' || state === 'connecting'
+            || state === 'ringing' || state === 'connected';
         if (startBtn) {
-            startBtn.textContent = state === 'incoming' ? '接听' : '发起呼叫';
+            if (state === 'incoming') {
+                startBtn.textContent = '接听';
+                startBtn.disabled = false;
+                startBtn.style.display = '';
+            } else if (busy) {
+                startBtn.style.display = 'none';
+            } else {
+                startBtn.textContent = '发起呼叫';
+                startBtn.disabled = false;
+                startBtn.style.display = '';
+            }
         }
+        if (hangupBtn) { hangupBtn.style.display = busy ? '' : 'none'; }
     }
 
     function stopLocalStream() {
@@ -247,11 +261,21 @@
                 remoteVideo.srcObject = event.streams[0];
                 var p = remoteVideo.play();
                 if (p && p.catch) p.catch(function () {});
+                // 等远端真正出帧再报“通话中”，避免黑屏却显示已接通
+                var markConnected = function () {
+                    if (state !== 'connected') {
+                        state = 'connected';
+                        clearRingTimer();
+                        setStatus('通话中');
+                        refreshUi();
+                    }
+                };
+                remoteVideo.onplaying = markConnected;
+                setTimeout(markConnected, 1500); // 兜底：首帧事件未触发时按接通展示
             }
-            if (state !== 'connected') {
-                state = 'connected';
-                clearRingTimer();
-                setStatus('通话中');
+            if (state === 'calling' || state === 'incoming' || state === 'ringing') {
+                state = 'connecting';
+                refreshUi();
             }
         };
 
@@ -285,12 +309,12 @@
         incomingOffer = null;
         pendingIce = [];
         processedIce = 0;
-        if (startBtn) startBtn.disabled = false;
+        refreshUi();
     }
 
     function openModal() {
         resetCall();
-        applyModeUi();
+        refreshUi();
         setStatus('等待发起呼叫');
         mask.hidden = false;
     }
@@ -313,7 +337,7 @@
             await postSignal({ type: 'offer', sdp: offer.sdp });
             dbg('Offer 已上报，等待 Answer');
             state = 'calling';
-            if (startBtn) startBtn.disabled = true;
+            refreshUi();
             startRingTimer('呼叫中');
         } catch (err) {
             console.error('[call] 发起呼叫失败：', err);
@@ -327,7 +351,7 @@
         var offer = data.offer;
         if (!offer) return;
         state = 'ringing';
-        applyModeUi();
+        refreshUi();
         setStatus('接听中…');
         try {
             localStream = await requestMedia(await mediaConstraints());
@@ -348,7 +372,7 @@
             await peerConn.setLocalDescription(answer);
             await postSignal({ type: 'answer', sdp: answer.sdp });
             dbg('Answer 已上报');
-            if (startBtn) startBtn.disabled = true;
+            refreshUi();
         } catch (err) {
             console.error('[call] 接听失败：', err);
             resetCall();
@@ -359,7 +383,7 @@
     function onIncoming(data) {
         incomingOffer = data;
         state = 'incoming';
-        applyModeUi();
+        refreshUi();
         setStatus('对方呼叫中…');
         mask.hidden = false;
         if (startBtn) startBtn.disabled = false;
@@ -379,8 +403,21 @@
                     return;
                 }
 
-                // 被叫：发现对端 Offer，进入来电态
-                if (data.offer && state === 'idle') {
+                // 后端已接通：本地若还在呼叫/连接中，对齐到连接态
+                if (data.status === 'connected' && (state === 'calling' || state === 'connecting')) {
+                    state = 'connecting';
+                    clearRingTimer();
+                    setStatus('连接中…');
+                }
+
+                // 空闲房间（无 offer/answer）：清掉旧 ICE 缓存游标，防止上一通残留误触发
+                if (state === 'idle' && !data.offer && !data.answer) {
+                    pendingIce = [];
+                    processedIce = 0;
+                }
+
+                // 被叫：对端 Offer 存在、尚无 Answer、本地空闲 → 来电
+                if (data.offer && !data.answer && state === 'idle' && data.status !== 'ended') {
                     dbg('收到对端 Offer');
                     onIncoming(data);
                 }
@@ -458,6 +495,8 @@
     document.addEventListener('visibilitychange', function () {
         if (!document.hidden) { pollRoom(); }
     });
+
+    refreshUi();
 
     // 常驻轮询：弹窗关闭也监听来电，被叫可自动收到呼叫提示
     schedule(1200);
