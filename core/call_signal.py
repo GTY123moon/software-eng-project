@@ -94,6 +94,23 @@ def post(consult_id, role: str, payload: dict) -> None:
     _save(consult_id, room)
 
 
+def list_rooms() -> list:
+    """遍历所有有效房间，返回 [(consult_id, room_dict)]。
+
+    仅供全局“待接呼叫”通知接口使用：前端在非聊天页也能查到呼叫自己的会话。
+    """
+    rooms = []
+    for path in _room_dir().glob('room_*.json'):
+        try:
+            consult_id = int(path.stem.split('_', 1)[1])
+        except (ValueError, IndexError):
+            continue
+        room = _load(consult_id)
+        if room is not None:
+            rooms.append((consult_id, room))
+    return rooms
+
+
 def poll(consult_id, role: str) -> dict:
     """返回该角色可见的房间信令：对端的 offer/answer/ICE，以及房间状态。"""
     room = _load(consult_id)

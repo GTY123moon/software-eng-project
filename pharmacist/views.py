@@ -7,7 +7,7 @@ from django.core.paginator import Paginator
 from django.contrib import messages
 from django.db import DatabaseError, transaction
 from django.db.models import Count, Q
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import render, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -181,6 +181,34 @@ def dashboard(request):
         context['data_error'] = '处方数据暂不可用，请稍后重试；当前未显示统计结果。'
         return render(request, 'pharmacist/dashboard.html', context, status=503)
     return render(request, 'pharmacist/dashboard.html', context)
+
+
+@require_safe
+@pharmacist_required
+def todo_view(request):
+    """全局待办聚合（JSON）：待审核 / 待配药处方，供壳页面定时轮询弹窗/角标。"""
+    pharmacist_id = request.pharmacist_staff[1].pharmacist_id
+    visible = _visible_prescriptions(pharmacist_id)
+    review = list(visible.filter(status='待审核').order_by('created_at', 'presc_id')[:5])
+    dispense = list(visible.filter(status='待配药').order_by('created_at', 'presc_id')[:5])
+
+    calls = []
+    for p in review:
+        calls.append({
+            'kind': 'audit', 'title': '💊 待审核处方',
+            'desc': 'P%09d' % p.presc_id,
+            'url': reverse('pharmacist:prescription_detail', args=[p.presc_id]),
+        })
+    for p in dispense:
+        calls.append({
+            'kind': 'dispense', 'title': '🧾 待配药处方',
+            'desc': 'P%09d' % p.presc_id,
+            'url': reverse('pharmacist:prescription_detail', args=[p.presc_id]),
+        })
+    return JsonResponse({'calls': calls, 'badges': {
+        'review': visible.filter(status='待审核').count(),
+        'dispense': visible.filter(status='待配药').count(),
+    }})
 
 
 @require_safe

@@ -445,6 +445,81 @@ def call_signal_view(request, cid):
 
 
 @doctor_required
+@require_http_methods(['GET'])
+def incoming_call_view(request):
+    """全局待接呼叫：返回当前医生尚未接听的视频邀请（跨页面通知用）。
+
+    房间 Offer 来自患者时，本医生即被叫；仅返回进行中、且归属本医生的会话。
+    """
+    doctor = _current_doctor(request)
+    calls = []
+    if doctor:
+        for consult_id, room in call_signal.list_rooms():
+            offer = room.get('offer')
+            if not offer or offer.get('from') == 'doctor':
+                continue
+            if room.get('status') == 'ended':
+                continue
+            consult = Consultation.objects.filter(
+                consult_id=consult_id, doctor_id=doctor.doctor_id,
+                status='进行中').first()
+            if not consult:
+                continue
+            calls.append({
+                'consult_id': consult_id,
+                'peer': _user_name(consult.patient_id),
+                'url': reverse('doctor:consult_chat', args=[consult_id]),
+            })
+    return JsonResponse({'calls': calls})
+
+
+@doctor_required
+@require_http_methods(['GET'])
+def todo_view(request):
+    """全局待办聚合（JSON）：待接诊、待复核 AI 摘要、未读消息，供壳页面定时轮询。"""
+    doctor = _current_doctor(request)
+    calls = []
+    badges = {}
+    if doctor:
+        pool = Consultation.objects.filter(
+            status='进行中', accepted=0
+        ).filter(Q(doctor_id=doctor.doctor_id) | Q(doctor_id__isnull=True))
+        pending_ai = AiPreAssessment.objects.filter(
+            review_result__isnull=True,
+            consultation__doctor_id=doctor.doctor_id,
+            consultation__status='进行中')
+        unread_msgs = ConsultationMessage.objects.filter(
+            consultation__doctor_id=doctor.doctor_id,
+            sender_role='患者', read_status=0).select_related('consultation')
+        unread = unread_msgs.count()
+
+        for c in pool:
+            chief = (c.record_content or '').split('\n')[0]
+            calls.append({
+                'kind': 'consult_queue',
+                'title': '⏳ 待接诊',
+                'desc': '患者 %s · %s' % (_user_name(c.patient_id), chief),
+                'url': reverse('doctor:consult_detail', args=[c.consult_id]),
+            })
+        for a in pending_ai:
+            calls.append({
+                'kind': 'ai_review',
+                'title': '🩺 待复核 AI 摘要',
+                'desc': '患者 %s' % _user_name(a.consultation.patient_id),
+                'url': reverse('doctor:consult_detail', args=[a.consultation_id]),
+            })
+        for cid in list(dict.fromkeys(unread_msgs.values_list('consultation_id', flat=True)))[:5]:
+            calls.append({
+                'kind': 'message',
+                'title': '💬 患者新留言',
+                'desc': '查看患者在问诊中的消息',
+                'url': reverse('doctor:consult_detail', args=[cid]),
+            })
+        badges = {'queue': pool.count(), 'ai': pending_ai.count(), 'unread': unread}
+    return JsonResponse({'calls': calls, 'badges': badges})
+
+
+@doctor_required
 def ai_suggest(request, cid):
     """调方舟模型给出一条 AI 复核建议，结果暂存在会话里供医生参考（不写库）。"""
     if request.method != 'POST':

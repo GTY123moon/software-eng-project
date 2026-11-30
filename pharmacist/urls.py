@@ -6,6 +6,7 @@ app_name = 'pharmacist'
 
 urlpatterns = [
     path('', views.dashboard, name='dashboard'),
+    path('todo/', views.todo_view, name='todo'),
     path('prescriptions/', views.prescription_list, name='prescription_list'),
     path('prescriptions/pending-review/', views.prescription_list,
          {'section': 'review'}, name='pending_review'),

@@ -24,6 +24,10 @@ urlpatterns = [
     path('consult/<int:cid>/message/', views.send_message, name='send_message'),
     path('consult/<int:cid>/messages/', views.messages_poll, name='messages_poll'),
     path('consult/<int:cid>/call-signal/', views.call_signal_view, name='call_signal'),
+    # 全局待接呼叫通知（JSON，跨页面弹窗用）
+    path('calls/incoming/', views.incoming_call_view, name='incoming_call'),
+    # 全局待办聚合（JSON：待接诊 / 待复核 / 未读，定时轮询）
+    path('todo/', views.todo_view, name='todo'),
     path('consult/<int:cid>/advice/', views.consult_advice, name='consult_advice'),
     path('consult/<int:cid>/end-request/', views.end_request_decide, name='end_request_decide'),
 

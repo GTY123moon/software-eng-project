@@ -57,4 +57,32 @@
         </main>
     </div>
 </div>
+
+<!-- 全局视频来电通知：跨页面弹出，接听跳转问诊对话页 -->
+<div class="queue-mask" id="globalCallMask" hidden
+     data-incoming-url="{% url 'doctor:incoming_call' %}">
+    <div class="queue-modal">
+        <div class="queue-modal-title">📹 视频通话邀请</div>
+        <p><b id="globalCallPeer"></b> 邀请您进行视频问诊</p>
+        <div class="video-actions">
+            <button class="btn-primary" type="button" id="globalCallAnswer">接听</button>
+            <button class="btn-secondary" type="button" id="globalCallIgnore">忽略</button>
+        </div>
+    </div>
+</div>
+<script src="{% static 'js/global_call.js' %}"></script>
+
+<!-- 全局待办通知：待接诊 / 待复核 AI / 未读消息，定时轮询弹出 -->
+<div class="queue-mask" id="globalTodoMask" hidden
+     data-todo-url="{% url 'doctor:todo' %}">
+    <div class="queue-modal">
+        <div class="queue-modal-title" id="globalTodoTitle">新提醒</div>
+        <p id="globalTodoDesc"></p>
+        <div class="video-actions">
+            <span class="btn-primary" id="globalTodoGo">查看</span>
+            <span class="btn-secondary" id="globalTodoIgnore">忽略</span>
+        </div>
+    </div>
+</div>
+<script src="{% static 'js/global_todo.js' %}"></script>
 {% endblock %}

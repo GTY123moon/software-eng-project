@@ -40,7 +40,6 @@
             { urls: 'stun:stun.miwifi.com:3478' },
             { urls: 'stun:stun.chat.bilibili.com:3478' },
             { urls: 'stun:stun.qq.com:3478' },
-            { urls: 'stun:stun.l.google.com:19302' },
             {
                 urls: 'turn:47.93.133.228:3478',
                 username: 'medical',
@@ -196,6 +195,27 @@
         }
     }
 
+    // 来电振铃：WebAudio 短振铃，受自动播放策略限制，失败则静默
+    function ringTone() {
+        try {
+            var Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            var ctx = new Ctx();
+            if (ctx.state === 'suspended') { ctx.resume(); }
+            var osc = ctx.createOscillator();
+            var gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.type = 'sine';
+            osc.frequency.value = 880;
+            gain.gain.setValueAtTime(0.001, ctx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.25, ctx.currentTime + 0.1);
+            gain.gain.linearRampToValueAtTime(0.001, ctx.currentTime + 0.6);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.6);
+        } catch (e) { /* 自动播放受限，忽略 */ }
+    }
+
     function postSignal(payload) {
         return fetch(signalUrl, {
             method: 'POST',
@@ -343,6 +363,7 @@
         setStatus('对方呼叫中…');
         mask.hidden = false;
         if (startBtn) startBtn.disabled = false;
+        ringTone();
     }
 
     function pollRoom() {
@@ -352,8 +373,9 @@
                 if (!data) return;
 
                 if (data.status === 'ended') {
-                    // 仅在已有通话时才视为对端挂断；空闲态忽略历史残留的 ended 房间
-                    if (state !== 'idle') hangup('remote');
+                    // 已有通话：视为对端挂断；空闲态也清理残留的来电/ICE 状态
+                    if (state !== 'idle') { hangup('remote'); }
+                    else { resetCall(); }
                     return;
                 }
 
@@ -413,6 +435,28 @@
     });
     mask.addEventListener('click', function (event) {
         if (event.target === mask) hangup();
+    });
+
+    // 离开/刷新/关窗前上报挂断，避免房间残留导致对端误挂
+    function leaveHangup() {
+        if (state === 'idle') return;
+        fetch(signalUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken(),
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: JSON.stringify({ type: 'hangup' }),
+            keepalive: true
+        }).catch(function () { });
+    }
+    window.addEventListener('pagehide', leaveHangup);
+    window.addEventListener('beforeunload', leaveHangup);
+
+    // 切回前台立即拉一次信令，避免后台节流漏掉来电/挂断
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) { pollRoom(); }
     });
 
     // 常驻轮询：弹窗关闭也监听来电，被叫可自动收到呼叫提示

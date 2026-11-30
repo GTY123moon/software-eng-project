@@ -33,6 +33,10 @@ urlpatterns = [
     path('consult/<int:consult_id>/messages/', views.consult_messages_view, name='consult_messages'),
     # 音视频通话信令轮询/上报（JSON）
     path('consult/<int:consult_id>/call-signal/', views.call_signal_view, name='call_signal'),
+    # 全局待接呼叫通知（JSON，跨页面弹窗用）
+    path('calls/incoming/', views.incoming_call_view, name='incoming_call'),
+    # 全局待办聚合（JSON：待查收处方 / 未读消息，定时轮询）
+    path('todo/', views.todo_view, name='todo'),
     # 我的处方
     path('prescriptions/', views.prescription_list_view, name='prescription_list'),
     # 处方详情

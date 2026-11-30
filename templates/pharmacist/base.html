@@ -79,5 +79,18 @@
         </main>
     </div>
 </div>
+<!-- 全局待办通知：待审核 / 待配药处方，定时轮询弹出 -->
+<div class="queue-mask" id="globalTodoMask" hidden
+     data-todo-url="{% url 'pharmacist:todo' %}">
+    <div class="queue-modal">
+        <div class="queue-modal-title" id="globalTodoTitle">新提醒</div>
+        <p id="globalTodoDesc"></p>
+        <div class="video-actions">
+            <span class="btn-primary" id="globalTodoGo">查看</span>
+            <span class="btn-secondary" id="globalTodoIgnore">忽略</span>
+        </div>
+    </div>
+</div>
+<script src="{% static 'js/global_todo.js' %}"></script>
 <script src="{% static 'pharmacist/dashboard.js' %}" defer></script>
 {% endblock %}

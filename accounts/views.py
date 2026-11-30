@@ -965,6 +965,69 @@ def call_signal_view(request, consult_id):
     return JsonResponse(call_signal.poll(consult.consult_id, 'patient'))
 
 
+@require_http_methods(['GET'])
+def incoming_call_view(request):
+    """全局待接呼叫：返回当前患者尚未接听的视频邀请（跨页面通知用）。
+
+    房间 Offer 来自医生时，本患者即被叫；仅返回进行中、且归属本患者的会话。
+    """
+    patient = _current_patient(request)
+    if not patient:
+        return JsonResponse({'calls': []})
+    calls = []
+    for consult_id, room in call_signal.list_rooms():
+        offer = room.get('offer')
+        if not offer or offer.get('from') == 'patient':
+            continue
+        if room.get('status') == 'ended':
+            continue
+        consult = Consultation.objects.filter(
+            consult_id=consult_id, patient_id=patient.patient_id,
+            status='进行中').first()
+        if not consult:
+            continue
+        calls.append({
+            'consult_id': consult_id,
+            'peer': _user_name(consult.doctor_id),
+            'url': reverse('accounts:consult_chat', args=[consult_id]),
+        })
+    return JsonResponse({'calls': calls})
+
+
+@require_http_methods(['GET'])
+def todo_view(request):
+    """全局待办聚合（JSON）：待查收处方 + 未读消息，供壳页面定时轮询弹窗/角标。"""
+    patient = _current_patient(request)
+    if not patient:
+        return JsonResponse({'calls': [], 'badges': {}})
+
+    pending = list(Prescription.objects.filter(
+        patient_id=patient.patient_id, status='已通过', pickup_method__isnull=True))
+    calls = [{
+        'kind': 'presc_receive',
+        'title': '📄 请查收处方',
+        'desc': '医生 %s · %s' % (_user_name(p.doctor_id), 'P%09d' % p.presc_id),
+        'url': reverse('accounts:prescription_detail', args=[p.presc_id]),
+    } for p in pending]
+
+    unread_msgs = ConsultationMessage.objects.filter(
+        consultation__patient_id=patient.patient_id,
+        sender_role='医生', read_status=0).select_related('consultation')
+    unread = unread_msgs.count()
+    for cid in list(dict.fromkeys(unread_msgs.values_list('consultation_id', flat=True)))[:5]:
+        calls.append({
+            'kind': 'message',
+            'title': '💬 医生新回复',
+            'desc': '查看医生在问诊中的留言',
+            'url': reverse('accounts:consult_chat', args=[cid]),
+        })
+
+    return JsonResponse({
+        'calls': calls,
+        'badges': {'pending_receive': len(pending), 'unread': unread},
+    })
+
+
 # ---------------------------------------------------------------------------
 # 消息记录
 # ---------------------------------------------------------------------------
