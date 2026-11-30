@@ -55,7 +55,7 @@
     var ringTimer = null;
     var pollTimer = null;
     var pendingIce = [];   // 远端 ICE：pc 未就绪时先缓存
-    var processedIce = 0;  // 已处理的远端 ICE 游标
+    var addedIce = {};     // 已添加过的远端 ICE 去重表（避免游标错位漏候选）
 
     function csrfToken() {
         var m = document.cookie.match(/csrftoken=([^;]+)/);
@@ -292,11 +292,11 @@
     }
 
     function addRemoteIce(candidates) {
-        if (!peerConn) {
-            pendingIce = pendingIce.concat(candidates);
-            return;
-        }
         candidates.forEach(function (c) {
+            var key = c ? JSON.stringify(c) : '';
+            if (!key || addedIce[key]) return;   // 去重，避免重复添加导致候选错位
+            addedIce[key] = true;
+            if (!peerConn) { pendingIce.push(c); return; }
             peerConn.addIceCandidate(new RTCIceCandidate(c)).catch(function () {});
         });
     }
@@ -308,7 +308,7 @@
         state = 'idle';
         incomingOffer = null;
         pendingIce = [];
-        processedIce = 0;
+        addedIce = {};
         refreshUi();
     }
 
@@ -375,6 +375,8 @@
             refreshUi();
         } catch (err) {
             console.error('[call] 接听失败：', err);
+            // 接听失败主动上报挂断，让主叫尽快复位，不必干等超时
+            try { postSignal({ type: 'hangup' }); } catch (e) { /* 忽略 */ }
             resetCall();
             setStatus(mediaErrorMessage(err));
         }
@@ -414,36 +416,40 @@
                     setStatus('连接中…');
                 }
 
-                // 空闲房间（无 offer/answer）：清掉旧 ICE 缓存游标，防止上一通残留误触发
+                // 空闲房间（无 offer/answer）：清掉旧 ICE 缓存与去重表，防止上一通残留误触发
                 if (state === 'idle' && !data.offer && !data.answer) {
                     pendingIce = [];
-                    processedIce = 0;
+                    addedIce = {};
                 }
 
-                // 被叫：对端 Offer 存在、尚无 Answer、本地空闲 → 来电
-                if (data.offer && !data.answer && state === 'idle' && data.status !== 'ended') {
+                // 被叫：对端 Offer 存在、尚无 Answer、本地空闲 → 来电。
+                // 必须在 idle 才触发：接听/呼叫/连接进行中再次读到旧 offer 不能打断当前通话。
+                if (data.offer && !data.answer && state === 'idle') {
                     dbg('收到对端 Offer');
                     onIncoming(data);
                 }
-                // 主叫：收到 Answer，SDP 交换完成即进入“连接中”，媒体轨到达后再转通话中
-                if (data.answer && peerConn && peerConn.signalingState !== 'stable') {
-                    dbg('收到对端 Answer，建立远端描述');
-                    peerConn.setRemoteDescription(
-                        { type: 'answer', sdp: data.answer.sdp })
-                        .then(function () {
-                            if (state === 'calling') {
-                                state = 'connecting';
-                                clearRingTimer();
-                                setStatus('连接中…');
-                            }
-                        })
-                        .catch(function (err) { console.error('[call] 设置远端 Answer 失败：', err); });
+                // 主叫：收到 Answer。以远端描述是否已是 answer 做幂等判断，
+                // 不依赖 signalingState，避免时序错位时漏掉 answer 导致一直“呼叫中”。
+                if (data.answer && peerConn) {
+                    var pc = peerConn;
+                    var already = pc.remoteDescription && pc.remoteDescription.type === 'answer';
+                    if (!already) {
+                        dbg('收到对端 Answer，建立远端描述');
+                        pc.setRemoteDescription(
+                            { type: 'answer', sdp: data.answer.sdp })
+                            .then(function () {
+                                if (state === 'calling') {
+                                    state = 'connecting';
+                                    clearRingTimer();
+                                    setStatus('连接中…');
+                                }
+                            })
+                            .catch(function (err) { console.error('[call] 设置远端 Answer 失败：', err); });
+                    }
                 }
-                // ICE 增量交换
-                if (Array.isArray(data.ice) && data.ice.length > processedIce) {
-                    var fresh = data.ice.slice(processedIce);
-                    processedIce = data.ice.length;
-                    addRemoteIce(fresh);
+                // ICE 交换：按候选内容去重增量添加
+                if (Array.isArray(data.ice) && data.ice.length) {
+                    addRemoteIce(data.ice);
                 }
             })
             .catch(function (err) { dbg('信令轮询异常：' + (err && err.message ? err.message : err)); })
