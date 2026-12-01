@@ -364,6 +364,9 @@ def login_view(request):
         password = request.POST.get('password', '')
         user = SysUser.objects.filter(phone=phone, role_type=1).first()
         if user and user.password == password:
+            if user.status != 1:
+                return render(request, 'accounts/login.html',
+                              {'error': '该账号已停用，请联系管理员开通'})
             try:
                 Patient.objects.get(patient_id=user.user_id)
             except Patient.DoesNotExist:
