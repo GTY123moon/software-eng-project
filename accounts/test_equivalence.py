@@ -71,6 +71,14 @@ class RegisterEquivalenceTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn('8 位手机号', response.context['register_error'])
 
+    def test_phone_with_letters_rejected(self):
+        """无效等价类：长度是 8，但含字母，不是合法手机号。"""
+        response = self.post(phone='abcd1234')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('8 位', response.context['register_error'])
+        self.assertFalse(SysUser.objects.filter(phone='abcd1234').exists())
+
     def test_duplicate_phone_rejected(self):
         # 无效等价类：手机号已注册
         SysUser.objects.create(user_id=90001, name='占号', phone='87654321',

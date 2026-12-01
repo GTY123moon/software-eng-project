@@ -400,7 +400,7 @@ def register_view(request):
     allergy = request.POST.get('allergy', '').strip() or None
     address = request.POST.get('address', '').strip() or None
 
-    if not name or not phone or len(phone) != 8:
+    if not name or not phone.isdigit() or len(phone) != 8:
         return render(request, 'accounts/register.html',
                       {'register_error': '请填写姓名并输入 8 位手机号', 'form': request.POST})
     if SysUser.objects.filter(phone=phone).exists():
